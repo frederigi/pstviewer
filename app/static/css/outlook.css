@@ -1842,6 +1842,38 @@ html, body {
     background: #f0f7ff;
 }
 
+.upload-dropzone.is-dragover {
+    border-color: var(--brand-primary);
+    background: #e0f2fe;
+    box-shadow: inset 0 0 0 2px rgba(15, 108, 189, 0.25);
+}
+
+.sr-only-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.upload-drag-hint {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: #64748b;
+}
+
+#btn-choose-pst.is-disabled {
+    opacity: 0.6;
+    pointer-events: none;
+    cursor: not-allowed;
+}
+
 .upload-icon-circle {
     width: 48px;
     height: 48px;

@@ -283,15 +283,19 @@
                             Visualize suas pastas, leia suas mensagens, pesquise por palavras e abra seus anexos
                             diretamente no navegador.
                         </div>
-                        <input type="file" id="input-pst-file" accept=".pst" class="hidden">
-                        <button type="button" id="btn-choose-pst" class="btn btn-primary"
-                            style="padding:11px 26px;font-size:14px;border-radius:8px;">
+                        <input type="file" id="input-pst-file" accept=".pst,.PST,application/vnd.ms-outlook"
+                            class="sr-only-file-input">
+                        <label id="btn-choose-pst" for="input-pst-file" class="btn btn-primary" role="button"
+                            tabindex="0" style="padding:11px 26px;font-size:14px;border-radius:8px;cursor:pointer;">
                             <svg class="svg-icon" viewBox="0 0 24 24">
                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                                 <polyline points="14 2 14 8 20 8" />
                             </svg>
                             <span data-i18n="home.choose_btn">Escolher Arquivo .PST</span>
-                        </button>
+                        </label>
+                        <div class="upload-drag-hint" data-i18n="home.drag_hint">
+                            ou arraste e solte o arquivo .pst nesta área
+                        </div>
                     </div>
 
                     <div class="assurance-strip">

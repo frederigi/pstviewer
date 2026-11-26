@@ -64,6 +64,8 @@
             "home.drop_heading": "Escolha um arquivo do Outlook (.pst) no seu computador",
             "home.drop_sub": "Visualize suas pastas, leia suas mensagens, pesquise por palavras e abra seus anexos diretamente no navegador.",
             "home.choose_btn": "Escolher Arquivo .PST",
+            "home.drag_hint": "ou arraste e solte o arquivo .pst nesta área",
+            "home.drag_invalid_ext": "Selecione ou arraste um arquivo com extensão .pst válido.",
             "home.assurance": "<strong>Fique tranquilo:</strong> O arquivo original salvo no seu computador ou na rede <strong>não sofre nenhuma alteração</strong>.",
             "home.active_files": "Arquivos Abertos",
             "home.refresh": "Atualizar",
@@ -208,6 +210,8 @@
             "home.drop_heading": "Choose an Outlook (.pst) file from your computer",
             "home.drop_sub": "Browse your folders, read messages, search keywords, and open attachments directly in your browser.",
             "home.choose_btn": "Choose .PST File",
+            "home.drag_hint": "or drag and drop your .pst file here",
+            "home.drag_invalid_ext": "Please select or drop a valid .pst file.",
             "home.assurance": "<strong>Peace of mind:</strong> The original file saved on your computer or network drive is <strong>never modified</strong>.",
             "home.active_files": "Open Archives",
             "home.refresh": "Refresh",
@@ -979,7 +983,8 @@
         progBar.style.width = "0%";
         pctTxt.textContent = "0%";
         stTxt.textContent = `Enviando "${file.name}" (${formatBytes(file.size)})...`;
-        $("btn-choose-pst").disabled = true;
+        $("input-pst-file").disabled = true;
+        $("btn-choose-pst").classList.add("is-disabled");
 
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/sessions/upload-stream", true);
@@ -1005,7 +1010,8 @@
         };
 
         xhr.onload = function () {
-            $("btn-choose-pst").disabled = false;
+            $("input-pst-file").disabled = false;
+            $("btn-choose-pst").classList.remove("is-disabled");
             progBox.classList.add("hidden");
             let resp = null;
             try {
@@ -1025,7 +1031,8 @@
         };
 
         xhr.onerror = function () {
-            $("btn-choose-pst").disabled = false;
+            $("input-pst-file").disabled = false;
+            $("btn-choose-pst").classList.remove("is-disabled");
             progBox.classList.add("hidden");
             errBox.textContent = "Erro de rede durante o envio do arquivo PST. Os dados parciais foram descartados.";
             errBox.classList.remove("hidden");
@@ -1977,13 +1984,63 @@
             }
         });
 
-        $("btn-choose-pst").addEventListener("click", () => $("input-pst-file").click());
+        $("btn-choose-pst").addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                if (!$("input-pst-file").disabled) {
+                    $("input-pst-file").click();
+                }
+            }
+        });
         $("input-pst-file").addEventListener("change", (ev) => {
             if (ev.target.files && ev.target.files[0]) {
                 uploadPstFile(ev.target.files[0]);
                 ev.target.value = "";
             }
         });
+
+        // Suporte a Arrastar e Soltar (Drag & Drop) na área de upload
+        const dropzoneEl = $("upload-dropzone");
+        if (dropzoneEl) {
+            let dragDepth = 0;
+            const preventDefaults = (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+            };
+            dropzoneEl.addEventListener("dragenter", (ev) => {
+                preventDefaults(ev);
+                dragDepth += 1;
+                dropzoneEl.classList.add("is-dragover");
+            });
+            dropzoneEl.addEventListener("dragover", (ev) => {
+                preventDefaults(ev);
+                if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+                dropzoneEl.classList.add("is-dragover");
+            });
+            dropzoneEl.addEventListener("dragleave", (ev) => {
+                preventDefaults(ev);
+                dragDepth = Math.max(0, dragDepth - 1);
+                if (dragDepth === 0) {
+                    dropzoneEl.classList.remove("is-dragover");
+                }
+            });
+            dropzoneEl.addEventListener("drop", (ev) => {
+                preventDefaults(ev);
+                dragDepth = 0;
+                dropzoneEl.classList.remove("is-dragover");
+                if ($("input-pst-file").disabled) return;
+                const files = ev.dataTransfer && ev.dataTransfer.files;
+                if (!files || !files.length) return;
+                const dropped = files[0];
+                if (!dropped.name || !dropped.name.toLowerCase().endsWith(".pst")) {
+                    const errBox = $("upload-error-box");
+                    errBox.textContent = t("home.drag_invalid_ext");
+                    errBox.classList.remove("hidden");
+                    return;
+                }
+                uploadPstFile(dropped);
+            });
+        }
 
         $("btn-refresh-sessions").addEventListener("click", loadMyActiveSessions);
 
