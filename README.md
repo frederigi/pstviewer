@@ -368,7 +368,7 @@ pstviewer/
 ├── database/
 │   └── schema_v1.sql         # DDL completo MySQL/MariaDB InnoDB UTF8MB4
 ├── docs/assets/              # Ilustrações vetoriais da interface e do instalador para documentação
-├── scripts/                  # Utilitários CLI (create_admin.py) e suítes de testes automatizados
+├── scripts/                  # Utilitário CLI de administração (create_admin.py)
 ├── Dockerfile                # Imagem Debian Bookworm com libpff, poppler, antiword e tesseract
 ├── docker-compose.yml        # Orquestração completa pronta para uso
 ├── install.sh                    # Instalador automático bilíngue (PT/EN) para Linux / Cloud VPS
