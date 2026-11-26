@@ -347,6 +347,7 @@ def export_message_txt(
 def print_message_view(
     session_uuid: str,
     message_id: int,
+    allow_external_images: bool = False,
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(get_current_auth),
 ):
@@ -409,16 +410,24 @@ def print_message_view(
 
     if msg.body_html_sanitized:
         from app.api.routes_reader import _resolve_inline_cid_images
-        resolved_print_html = _resolve_inline_cid_images(msg.body_html_sanitized, session_uuid, atts)
+        resolved_print_html, _ext_count = _resolve_inline_cid_images(
+            msg.body_html_sanitized,
+            session_uuid,
+            atts,
+            allow_external_images=allow_external_images,
+        )
         body_block = f'<div class="email-body-html">{resolved_print_html}</div>'
     else:
         escaped_plain = html.escape(msg.body_plain or "(Mensagem sem conteúdo textual)")
         body_block = f'<pre class="email-body-plain">{escaped_plain}</pre>'
 
+    print_img_csp = "'self' data: blob: https: http:" if allow_external_images else "'self' data: blob:"
+
     doc_html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {print_img_csp}; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
     <title>Imprimir E-mail - {html.escape(msg.subject or '(Sem assunto)')}</title>
     <style>
         @page {{

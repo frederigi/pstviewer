@@ -625,12 +625,51 @@ html, body {
 
 .reading-warning-banner {
     margin-top: 10px;
-    padding: 7px 12px;
+    padding: 9px 12px;
     background: var(--warning-bg);
     border: 1px solid #f7d4bc;
-    border-radius: 4px;
+    border-radius: 6px;
     font-size: 12px;
-    color: #8a2900;
+    color: #7c2d12;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.reading-warning-banner.is-loaded {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1e3a8a;
+}
+
+.reading-warning-content {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.reading-warning-icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+    display: inline-flex;
+}
+
+.reading-warning-text {
+    line-height: 1.4;
+}
+
+.reading-warning-text strong {
+    display: block;
+    font-size: 12.5px;
+    margin-bottom: 2px;
+}
+
+.reading-warning-actions {
+    flex-shrink: 0;
 }
 
 .reading-attachments-bar {

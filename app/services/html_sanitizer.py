@@ -1,7 +1,8 @@
 """
 Sanitização de HTML de mensagens de e-mail.
-Remove apenas código executável malicioso (<script>, <object>, <embed>, event handlers on*),
-preservando integralmente imagens (internas cid: e externas http/https), estilos, tabelas e layout original do e-mail.
+Remove código executável malicioso (<script>, <object>, <embed>, event handlers on*),
+bloqueia recursos/imagens externas (http/https) por padrão para evitar rastreamento
+(tracking pixels / vazamento de IP), e preserva imagens internas (cid:), estilos e layout.
 """
 
 from __future__ import annotations
@@ -98,6 +99,7 @@ ALLOWED_ATTRIBUTES = {
         "cellspacing",
         "class",
         "color",
+        "data-blocked-bg",
         "dir",
         "height",
         "id",
@@ -160,7 +162,27 @@ ALLOWED_ATTRIBUTES = {
 }
 
 CID_IMG_SRC_RE = re.compile(
-    r'(<img\b[^>]*?)\bsrc\s*=\s*(["\']?)cid:([^"\'\s>]+)\2',
+    r'(<img\b[^>]*?)(?<![\w-])src\s*=\s*(["\']?)cid:([^"\'\s>]+)\2',
+    re.IGNORECASE,
+)
+EXTERNAL_IMG_SRC_RE = re.compile(
+    r'(<img\b[^>]*?)(?<![\w-])src\s*=\s*(["\']?)((?:https?:)?//[^"\'\s>]+)\2',
+    re.IGNORECASE,
+)
+BLOCKED_IMG_SRC_RE = re.compile(
+    r'(?<![\w-])data-blocked-src\s*=\s*(["\']?)([^"\'\s>]+)\1',
+    re.IGNORECASE,
+)
+EXTERNAL_BG_ATTR_RE = re.compile(
+    r'(?<![\w-])background\s*=\s*(["\']?)((?:https?:)?//[^"\'\s>]+)\1',
+    re.IGNORECASE,
+)
+BLOCKED_BG_ATTR_RE = re.compile(
+    r'(?<![\w-])data-blocked-bg\s*=\s*(["\']?)([^"\'\s>]+)\1',
+    re.IGNORECASE,
+)
+EXTERNAL_CSS_URL_RE = re.compile(
+    r'url\(\s*(["\']?)((?:https?:)?//[^)"\']+)\1\s*\)',
     re.IGNORECASE,
 )
 CSS_EXPRESSION_RE = re.compile(r"expression\s*\([^)]*\)", re.IGNORECASE)
@@ -168,10 +190,84 @@ HTML_TAG_STRIP_RE = re.compile(r"<[^>]+>")
 WHITESPACE_RE = re.compile(r"\s+")
 
 
+def block_external_resources(
+    html_content: str,
+    *,
+    neutralize_css_urls: bool = True,
+) -> Tuple[str, int]:
+    """
+    Bloqueia imagens e fundos externos (http://, https:// e //) para evitar
+    tracking pixels e vazamento de IP/localização aproximada ao abrir o e-mail.
+    Retorna `(html_bloqueado, total_recursos_externos)`.
+    """
+    if not html_content:
+        return html_content, 0
+
+    blocked_count = (
+        len(BLOCKED_IMG_SRC_RE.findall(html_content))
+        + len(BLOCKED_BG_ATTR_RE.findall(html_content))
+    )
+
+    def _block_img_src(match: re.Match) -> str:
+        nonlocal blocked_count
+        blocked_count += 1
+        prefix = match.group(1)
+        url = match.group(3)
+        return f'{prefix}data-blocked-src="{url}"'
+
+    def _block_bg_attr(match: re.Match) -> str:
+        nonlocal blocked_count
+        blocked_count += 1
+        url = match.group(2)
+        return f'data-blocked-bg="{url}"'
+
+    result = EXTERNAL_IMG_SRC_RE.sub(_block_img_src, html_content)
+    result = EXTERNAL_BG_ATTR_RE.sub(_block_bg_attr, result)
+
+    if neutralize_css_urls:
+        def _block_css_url(_match: re.Match) -> str:
+            nonlocal blocked_count
+            blocked_count += 1
+            return "none"
+
+        result = EXTERNAL_CSS_URL_RE.sub(_block_css_url, result)
+    else:
+        blocked_count += len(EXTERNAL_CSS_URL_RE.findall(result))
+
+    return result, blocked_count
+
+
+def restore_external_resources(html_content: str) -> Tuple[str, int]:
+    """
+    Restaura recursos externos previamente bloqueados (`data-blocked-src` e `data-blocked-bg`)
+    quando o usuário autoriza explicitamente o carregamento para aquela mensagem.
+    Retorna `(html_restaurado, total_recursos_externos)`.
+    """
+    if not html_content:
+        return html_content, 0
+
+    restored = BLOCKED_IMG_SRC_RE.sub(r'src="\2"', html_content)
+    restored = BLOCKED_BG_ATTR_RE.sub(r'background="\2"', restored)
+    restored = re.sub(
+        r'\s*alt="\[Imagem externa bloqueada por segurança\]"',
+        "",
+        restored,
+        flags=re.IGNORECASE,
+    )
+
+    external_count = (
+        len(EXTERNAL_IMG_SRC_RE.findall(restored))
+        + len(EXTERNAL_BG_ATTR_RE.findall(restored))
+        + len(EXTERNAL_CSS_URL_RE.findall(restored))
+    )
+    return restored, external_count
+
+
 def sanitize_email_html(raw_html: str) -> Tuple[str, int]:
     """
-    Sanitiza o HTML removendo apenas scripts/event-handlers executáveis,
-    preservando imagens externas e mapeando imagens internas `cid:` para resolução automática.
+    Sanitiza o HTML removendo scripts/event-handlers executáveis,
+    mapeando imagens internas `cid:` para resolução automática e bloqueando
+    imagens/recursos externos por padrão (privacidade contra rastreamento).
     """
     if not raw_html:
         return "", 0
@@ -197,7 +293,8 @@ def sanitize_email_html(raw_html: str) -> Tuple[str, int]:
     except BaseException:
         # Fallback seguro caso nh3 dispare PanicException em HTML corrompido
         cleaned = re.sub(r"(?is)<script\b[^>]*>.*?</script>", "", step1)
-    return cleaned, 0
+
+    return block_external_resources(cleaned, neutralize_css_urls=False)
 
 
 def html_to_plain_text(html_content: str) -> str:

@@ -116,6 +116,13 @@
             "reader.restore_panes": "Restaurar",
             "reader.restore_panes_title": "Restaurar visão em 3 painéis (Esc)",
             "reader.msg_dblclick_hint": "Clique para visualizar à direita ou dê duplo clique para abrir por completo",
+            "reader.ext_blocked_title_one": "1 imagem externa bloqueada por privacidade",
+            "reader.ext_blocked_title_many": "{count} imagens externas bloqueadas por privacidade",
+            "reader.ext_blocked_desc": "Carregá-las pode avisar o remetente que este e-mail foi aberto e expor seu endereço IP (localização aproximada).",
+            "reader.ext_load_btn": "Carregar mesmo assim",
+            "reader.ext_loaded_title": "Imagens externas liberadas apenas para esta mensagem",
+            "reader.ext_loaded_desc": "Ao abrir outro e-mail, o bloqueio de privacidade voltará a ser aplicado automaticamente.",
+            "reader.ext_block_again_btn": "Bloquear novamente",
             "sort.newest": "Mais recentes",
             "sort.oldest": "Mais antigas",
             "sort.sender": "Remetente (A-Z)",
@@ -253,6 +260,13 @@
             "reader.restore_panes": "Restore",
             "reader.restore_panes_title": "Restore 3-pane mailbox view (Esc)",
             "reader.msg_dblclick_hint": "Click to preview on the right or double-click to open full view",
+            "reader.ext_blocked_title_one": "1 external image blocked for privacy",
+            "reader.ext_blocked_title_many": "{count} external images blocked for privacy",
+            "reader.ext_blocked_desc": "Loading them may notify the sender that this email was opened and expose your IP address (approximate location).",
+            "reader.ext_load_btn": "Load anyway",
+            "reader.ext_loaded_title": "External images allowed for this message only",
+            "reader.ext_loaded_desc": "Privacy blocking will be automatically re-enabled when you open another email.",
+            "reader.ext_block_again_btn": "Block again",
             "sort.newest": "Newest first",
             "sort.oldest": "Oldest first",
             "sort.sender": "Sender (A-Z)",
@@ -1335,6 +1349,7 @@
         setReadingFullView(false);
         state.selectedMessageId = null;
         state.selectedMessageDetail = null;
+        state.allowExternalImagesForCurrentMsg = false;
         $("reading-empty-state").classList.remove("hidden");
         $("reading-content-wrap").classList.add("hidden");
         $("btn-msg-print").disabled = true;
@@ -1342,7 +1357,74 @@
         $("btn-msg-export-txt").disabled = true;
     }
 
-    async function openMessageDetail(messageId, openFull = false) {
+    function renderExternalImagesBanner(msg) {
+        const warnEl = $("read-warnings-banner");
+        if (!warnEl) return;
+
+        const extCount = Number(msg && msg.external_resources_count ? msg.external_resources_count : 0);
+        const extAllowed = Boolean(msg && msg.external_images_allowed);
+
+        if (extCount > 0) {
+            warnEl.classList.remove("hidden");
+            warnEl.classList.toggle("is-loaded", extAllowed);
+
+            if (!extAllowed) {
+                const titleKey = extCount === 1 ? "reader.ext_blocked_title_one" : "reader.ext_blocked_title_many";
+                const titleText = t(titleKey).replace("{count}", String(extCount));
+                const descText = t("reader.ext_blocked_desc");
+                const btnText = t("reader.ext_load_btn");
+
+                warnEl.innerHTML = `
+                    <div class="reading-warning-content">
+                        <span class="reading-warning-icon">${SVG_ICONS.shield}</span>
+                        <div class="reading-warning-text">
+                            <strong>${escapeHtml(titleText)}</strong>
+                            <span>${escapeHtml(descText)}</span>
+                        </div>
+                    </div>
+                    <div class="reading-warning-actions">
+                        <button type="button" id="btn-allow-external-images" class="btn btn-outline btn-sm">${escapeHtml(btnText)}</button>
+                    </div>
+                `;
+                const btnAllow = $("btn-allow-external-images");
+                if (btnAllow) {
+                    btnAllow.addEventListener("click", () => {
+                        openMessageDetail(msg.id, state.readingFullView, true);
+                    });
+                }
+            } else {
+                const titleText = t("reader.ext_loaded_title");
+                const descText = t("reader.ext_loaded_desc");
+                const btnText = t("reader.ext_block_again_btn");
+
+                warnEl.innerHTML = `
+                    <div class="reading-warning-content">
+                        <span class="reading-warning-icon">${SVG_ICONS.info}</span>
+                        <div class="reading-warning-text">
+                            <strong>${escapeHtml(titleText)}</strong>
+                            <span>${escapeHtml(descText)}</span>
+                        </div>
+                    </div>
+                    <div class="reading-warning-actions">
+                        <button type="button" id="btn-block-external-images" class="btn btn-outline btn-sm">${escapeHtml(btnText)}</button>
+                    </div>
+                `;
+                const btnBlock = $("btn-block-external-images");
+                if (btnBlock) {
+                    btnBlock.addEventListener("click", () => {
+                        openMessageDetail(msg.id, state.readingFullView, false);
+                    });
+                }
+            }
+            return;
+        }
+
+        warnEl.classList.remove("is-loaded");
+        warnEl.classList.add("hidden");
+        warnEl.innerHTML = "";
+    }
+
+    async function openMessageDetail(messageId, openFull = false, allowExternalImages = false) {
         if (!state.currentSessionUuid) return;
         state.selectedMessageId = messageId;
         if (openFull) {
@@ -1353,8 +1435,10 @@
             el.classList.toggle("active", Number(el.getAttribute("data-msg-id")) === messageId);
         });
 
-        const msg = await apiFetch(`/api/sessions/${state.currentSessionUuid}/messages/${messageId}`);
+        const querySuffix = allowExternalImages ? "?allow_external_images=true" : "";
+        const msg = await apiFetch(`/api/sessions/${state.currentSessionUuid}/messages/${messageId}${querySuffix}`);
         state.selectedMessageDetail = msg;
+        state.allowExternalImagesForCurrentMsg = Boolean(msg.external_images_allowed);
 
         $("reading-empty-state").classList.add("hidden");
         $("reading-content-wrap").classList.remove("hidden");
@@ -1392,8 +1476,7 @@
         $("read-date").textContent = `${formatDateTime(msg.received_at || msg.sent_at)} (${formatBytes(msg.size_bytes)})`;
         $("read-folder").textContent = msg.folder ? msg.folder.full_path : "—";
 
-        const warnEl = $("read-warnings-banner");
-        warnEl.classList.add("hidden");
+        renderExternalImagesBanner(msg);
 
         // Anexos
         const attBar = $("read-attachments-bar");
@@ -1441,7 +1524,10 @@
         if (state.bodyViewMode === "html" && msg.body_html_sanitized) {
             preEl.classList.add("hidden");
             iframeEl.classList.remove("hidden");
-            const safeDoc = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+            const imgCsp = msg.external_images_allowed
+                ? "'self' data: blob: https: http:"
+                : "'self' data: blob:";
+            const safeDoc = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${imgCsp}; style-src 'unsafe-inline';"><style>
                 body { font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; color: #242424; margin: 16px 20px; line-height: 1.5; word-wrap: break-word; }
                 img { max-width: 100%; height: auto; }
                 a { color: #0f6cbd; }
@@ -2014,7 +2100,8 @@
         // Impressão e Exportação EML / TXT
         $("btn-msg-print").addEventListener("click", () => {
             if (!state.currentSessionUuid || !state.selectedMessageId) return;
-            window.open(`/api/sessions/${state.currentSessionUuid}/messages/${state.selectedMessageId}/print`, "_blank", "noopener");
+            const printSuffix = state.allowExternalImagesForCurrentMsg ? "?allow_external_images=true" : "";
+            window.open(`/api/sessions/${state.currentSessionUuid}/messages/${state.selectedMessageId}/print${printSuffix}`, "_blank", "noopener");
         });
         $("btn-msg-export-eml").addEventListener("click", () => {
             if (!state.currentSessionUuid || !state.selectedMessageId) return;

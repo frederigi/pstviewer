@@ -351,28 +351,22 @@ def _resolve_inline_cid_images(
     html_sanitized: str | None,
     session_uuid: str,
     attachments: List[PstAttachment],
-) -> str | None:
+    allow_external_images: bool = False,
+) -> tuple[str | None, int]:
     """
-    Restaura todas as imagens do e-mail (externas e internas `cid:`):
-      1. Se a mensagem foi extraída anteriormente com `data-blocked-src`, restaura para `src="..."`.
-      2. Resolve imagens incorporadas (`data-cid`, `src="cid:..."` ou `alt="[Imagem incorporada: ...]"`)
-         convertendo os anexos de imagem da mensagem diretamente para `data:image/...;base64,...`.
+    Resolve imagens incorporadas (`cid:`) do próprio PST para `data:image/...;base64,...`
+    e aplica o bloqueio padrão de imagens/recursos externos (`http://`, `https://`, `//`)
+    contra rastreamento (tracking pixels / vazamento de IP), salvo quando o usuário
+    autoriza explicitamente com `allow_external_images=True`.
+
+    Retorna `(html_processado, quantidade_recursos_externos)`.
     """
     if not html_sanitized:
-        return html_sanitized
+        return html_sanitized, 0
 
-    # 1. Restaura imagens externas caso tenham sido marcadas como data-blocked-src em extrações anteriores
-    restored = re.sub(
-        r'\bdata-blocked-src="([^"]+)"',
-        r'src="\1"',
-        html_sanitized,
-        flags=re.IGNORECASE,
-    )
-    restored = re.sub(
-        r'\s*alt="\[Imagem externa bloqueada por segurança\]"',
-        "",
-        restored,
-        flags=re.IGNORECASE,
+    from app.services.html_sanitizer import (
+        block_external_resources,
+        restore_external_resources,
     )
 
     session_dir = resolve_session_dir(session_uuid)
@@ -446,18 +440,23 @@ def _resolve_inline_cid_images(
         # Se o e-mail citou um cid: que não veio anexado no PST, oculta a tag quebrada sem poluir o texto
         return ""
 
-    return re.sub(
+    resolved_cid = re.sub(
         r'<img\b[^>]*(?:data-cid=|src="cid:|\[Imagem incorporada:)[^>]*>',
         _replace_img_tag,
-        restored,
+        html_sanitized,
         flags=re.IGNORECASE,
     )
+
+    if allow_external_images:
+        return restore_external_resources(resolved_cid)
+    return block_external_resources(resolved_cid, neutralize_css_urls=True)
 
 
 @router.get("/messages/{message_id}")
 def get_message_detail(
     session_uuid: str,
     message_id: int,
+    allow_external_images: bool = Query(default=False),
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(get_current_auth),
 ):
@@ -512,7 +511,12 @@ def get_message_detail(
         ).all()
     )
 
-    resolved_html = _resolve_inline_cid_images(msg.body_html_sanitized, session_uuid, atts)
+    resolved_html, external_resources_count = _resolve_inline_cid_images(
+        msg.body_html_sanitized,
+        session_uuid,
+        atts,
+        allow_external_images=allow_external_images,
+    )
 
     # Limpa avisos antigos de bloqueio de imagem externa para não poluir a leitura
     clean_warnings = None
@@ -550,6 +554,9 @@ def get_message_detail(
         "attachment_count": msg.attachment_count,
         "body_plain": msg.body_plain,
         "body_html_sanitized": resolved_html,
+        "external_resources_count": external_resources_count,
+        "external_resources_blocked": 0 if allow_external_images else external_resources_count,
+        "external_images_allowed": bool(allow_external_images),
         "has_transport_headers": bool(msg.transport_headers),
         "transport_headers": msg.transport_headers,
         "extraction_warnings": clean_warnings,
